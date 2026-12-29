@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>CRUNCH VOYAGER</title>
+  <style>
+    :root { --ink:#eef6df; --lime:#c9ff48; --orange:#ff9c45; --glass:rgba(9,18,33,.82); }
+    * { box-sizing:border-box; }
+    html,body { width:100%; height:100%; margin:0; overflow:hidden; background:#050914; color:var(--ink); font-family:Impact,"Arial Black",sans-serif; }
+    canvas { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+    #hud { position:absolute; inset:0; pointer-events:none; padding:18px 22px; }
+    .top { display:flex; justify-content:space-between; align-items:flex-start; }
+    .brand { font-size:clamp(19px,2.4vw,32px); letter-spacing:.04em; line-height:.82; text-shadow:0 3px 0 #b64b25; transform:rotate(-2deg); }
+    .brand b { color:#d9ff5d; }
+    .meters { width:min(330px,38vw); }
+    .meter-row { display:flex; align-items:center; gap:8px; margin:0 0 8px; font:700 13px Arial,sans-serif; letter-spacing:.12em; }
+    .meter-row label { width:76px; text-align:right; }
+    .bar { flex:1; height:12px; border:2px solid #e8f2cc; background:#17202e; transform:skewX(-12deg); box-shadow:3px 3px 0 #0008; overflow:hidden; }
+    .fill { height:100%; width:100%; background:linear-gradient(90deg,#9bdc30,#dfff62); transition:width .08s linear; }
+    #breathFill { background:linear-gradient(90deg,#4ec8ef,#dafcff); }
+    #score { position:absolute; left:22px; bottom:22px; font-size:clamp(16px,2vw,24px); color:#f5ffd9; text-shadow:2px 2px 0 #0d1420; }
+    #planetCount { position:absolute; right:22px; bottom:22px; text-align:right; font:800 13px Arial,sans-serif; letter-spacing:.08em; }
+    #planetCount strong { display:block; color:#d8ff54; font:900 28px Impact,sans-serif; }
+    #overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:radial-gradient(circle at 50% 45%,rgba(24,47,63,.58),rgba(3,7,18,.92)); transition:.25s; pointer-events:auto; }
+    #overlay.hidden { opacity:0; pointer-events:none; }
+    .panel { width:min(560px,calc(100% - 36px)); text-align:center; }
+    .panel h1 { margin:0; font-size:clamp(54px,10vw,112px); line-height:.78; letter-spacing:-.055em; transform:rotate(-3deg); text-shadow:6px 7px 0 #7f3a2d,0 0 30px #b7df5b33; }
+    .panel h1 span { color:#d5ff55; }
+    .tag { margin:22px 0 18px; font:900 13px Arial,sans-serif; letter-spacing:.28em; color:#ffb66d; }
+    .panel p { max-width:430px; margin:12px auto 22px; font:700 15px/1.55 Arial,sans-serif; color:#dbe7d4; }
+    button { appearance:none; border:0; cursor:pointer; background:#d6ff4e; color:#18230e; font:900 16px Arial,sans-serif; letter-spacing:.12em; padding:16px 25px; transform:skewX(-7deg); box-shadow:7px 7px 0 #9a552f; pointer-events:auto; }
+    button:active { transform:translate(4px,4px) skewX(-7deg); box-shadow:3px 3px 0 #9a552f; }
+    #controls { position:absolute; inset:auto 0 18px; display:none; justify-content:space-between; padding:0 18px; pointer-events:none; }
+    .touch { width:78px; height:78px; border:3px solid #eaffc7a8; border-radius:50%; background:#9bd1b52b; color:white; font:900 28px Arial; box-shadow:inset 0 0 20px #dfffe622; pointer-events:auto; touch-action:none; }
+    #boost { border-color:#dfff61aa; background:#b4d74433; }
+    @media (pointer:coarse), (max-width:760px) { #controls { display:flex; } #hud { padding:12px 13px; } #planetCount { bottom:106px; } #score { bottom:104px; } .meters { width:min(210px,45vw); } .meter-row { font-size:10px; } .meter-row label { width:58px; } }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="hud">
+    <div class="top">
+      <div class="brand"><b>CRUNCH</b><br>VOYAGER</div>
+      <div class="meters">
+        <div class="meter-row"><label>BREAD</label><div class="bar"><div class="fill" id="breadFill"></div></div></div>
+        <div class="meter-row"><label>BREATH</label><div class="bar"><div class="fill" id="breathFill"></div></div></div>
+      </div>
+    </div>
+    <div id="score">DISTANCE 00000</div>
+    <div id="planetCount">PLANETS FOUND<strong id="planets">0</strong></div>
+  </div>
+  <div id="controls"><button class="touch" id="left">◀</button><button class="touch" id="boost">🚀</button><button class="touch" id="right">▶</button></div>
+  <div id="overlay">
+    <div class="panel">
+      <div class="tag">A SMALL HERO’S VERY BIG JOURNEY</div>
+      <h1>CRUNCH<br><span>VOYAGER</span></h1>
+      <p>Guide the cosmic carrot. Hold your breath, dodge the oddities, and gather enough bread to reach the next planet.</p>
+      <button id="start">START VOYAGE</button>
+    </div>
+  </div>
+<script>
+(() => {
+const canvas=document.getElementById('game'), ctx=canvas.getContext('2d');
+let W=0,H=0,DPR=1,last=0,running=false,over=false;
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*DPR;canvas.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)} addEventListener('resize',resize);resize();
+const keys={left:false,right:false,boost:false};
+let stars=[],dust=[],world=[],carrot,score,planets,bread,breath,spawnTimer,shake,flash;
+function rand(a,b){return a+Math.random()*(b-a)}
+function reset(){
+  stars=[]; for(let i=0;i<150;i++) stars.push({x:rand(0,W),y:rand(0,H),r:rand(.4,1.7),a:rand(.25,.9),s:rand(5,25)});
+  dust=[]; for(let i=0;i<38;i++) dust.push({x:rand(0,W),y:rand(0,H),r:rand(.7,2),a:rand(.08,.28)});
+  world=[]; carrot={x:W*.5,y:H*.72,vx:0,vy:0,r:19,angle:0,boost:0}; score=0; planets=0; bread=0; breath=100; spawnTimer=0; shake=0; flash=0;
+  // opening planet and breadcrumb trail
+  world.push({type:'planet',x:W*.5,y:H*.28,r:62,planet:0,found:false,rotation:0});
+  for(let i=0;i<5;i++) world.push({type:'bread',x:rand(W*.35,W*.65),y:H*.62-i*55,r:10,spin:rand(0,6)});
+  updateHUD();
+}
+reset();
+function updateHUD(){
+ document.getElementById('breadFill').style.width=Math.min(100,bread/8*100)+'%';
+ document.getElementById('breathFill').style.width=breath+'%';
+ document.getElementById('score').textContent='DISTANCE '+Math.floor(score).toString().padStart(5,'0');
+ document.getElementById('planets').textContent=planets;
+}
+function spawn(){
+  const t=Math.random();
+  if(t<.38) world.push({type:'bread',x:rand(60,W-60),y:-30,r:11,spin:rand(0,6)});
+  else if(t<.69) world.push({type:'asteroid',x:rand(35,W-35),y:-45,r:rand(11,21),vx:rand(-35,35),rot:rand(0,6)});
+  else world.push({type:'enemy',x:rand(45,W-45),y:-50,r:16,vx:rand(-18,18),phase:rand(0,6)});
+}
+function start(){running=true;over=false;reset();document.getElementById('overlay').classList.add('hidden')}
+document.getElementById('start').onclick=start;
+addEventListener('keydown',e=>{if(['ArrowLeft','a','A'].includes(e.key))keys.left=true;if(['ArrowRight','d','D'].includes(e.key))keys.right=true;if(['ArrowUp','w','W',' '].includes(e.key))keys.boost=true;if(e.key==='Enter'&&!running)start();});
+addEventListener('keyup',e=>{if(['ArrowLeft','a','A'].includes(e.key))keys.left=false;if(['ArrowRight','d','D'].includes(e.key))keys.right=false;if(['ArrowUp','w','W',' '].includes(e.key))keys.boost=false;});
+function bindTouch(id,key){const el=document.getElementById(id);el.addEventListener('pointerdown',e=>{e.preventDefault();keys[key]=true;el.setPointerCapture(e.pointerId)});el.addEventListener('pointerup',()=>keys[key]=false);el.addEventListener('pointercancel',()=>keys[key]=false)}bindTouch('left','left');bindTouch('right','right');bindTouch('boost','boost');
+function endGame(){running=false;over=true;document.querySelector('.tag').textContent='THE COSMOS STILL HAS CRUMBS';document.querySelector('.panel h1').innerHTML='VOYAGE<br><span>OVER</span>';document.querySelector('.panel p').textContent=`You flew ${Math.floor(score)} light-paces and found ${planets} planet${planets===1?'':'s'}.`;document.getElementById('start').textContent='FLY AGAIN';document.getElementById('overlay').classList.remove('hidden')}
+function circleHit(a,b,r){return Math.hypot(a.x-b.x,a.y-b.y)<r+b.r}
+function update(dt){
+ dt=Math.min(dt,.033);
+ if(!running)return;
+ const accel=340,drag=.985;
+ if(keys.left)carrot.vx-=accel*dt;if(keys.right)carrot.vx+=accel*dt;
+ if(keys.boost&&breath>2){carrot.vy-=520*dt;breath-=22*dt;carrot.boost=1}else{carrot.vy+=80*dt;breath=Math.min(100,breath+8*dt);carrot.boost*=.84}
+ carrot.vx*=Math.pow(drag,dt*60); carrot.vy*=Math.pow(.992,dt*60);
+ carrot.x+=carrot.vx*dt; carrot.y+=carrot.vy*dt;
+ if(carrot.x<24){carrot.x=24;carrot.vx*=-.35}if(carrot.x>W-24){carrot.x=W-24;carrot.vx*=-.35}
+ carrot.y=Math.max(H*.18,Math.min(H*.84,carrot.y));
+ carrot.angle+=((carrot.vx*.002)-carrot.angle)*.12;
+ score+=dt*(32+Math.abs(carrot.vy)*.05);spawnTimer-=dt;if(spawnTimer<=0){spawnTimer=rand(.48,1.05);spawn()}
+ breath=Math.max(0,breath);if(breath<=0){shake=14;flash=.25;endGame()}
+ for(const s of stars){s.y+=s.s*dt*(1+score*.00004);if(s.y>H)s.y=-3,s.x=rand(0,W)}
+ for(let i=world.length-1;i>=0;i--){const o=world[i];o.y=(o.y||0)+(35+score*.012)*dt;if(o.type==='asteroid'||o.type==='enemy')o.x+= (o.vx||0)*dt;if(o.type==='enemy')o.y+=Math.sin(score*.035+o.phase)*18*dt;if(o.type==='bread'||o.type==='enemy')o.spin=(o.spin||0)+dt*3;
+   if(o.type==='planet'){o.rotation+=dt*.08;if(circleHit(carrot,o,o.r*.72)){o.found=true;if(!o.counted){o.counted=true;planets++;bread=0;breath=Math.min(100,breath+35);flash=.4;shake=8;score+=250}}}
+   else if(o.type==='bread'&&circleHit(carrot,o,25)){bread++;world.splice(i,1);flash=.15;if(bread>=8){bread=0;planets++;breath=Math.min(100,breath+30);score+=400;shake=6}}
+   else if((o.type==='asteroid'||o.type==='enemy')&&circleHit(carrot,o,25)){breath-=20;shake=12;flash=.25;world.splice(i,1);if(breath<=0){endGame();break}}
+   else if(o.y>H+70)world.splice(i,1);
+ }
+ if(shake>0)shake*=.88;if(flash>0)flash-=dt;updateHUD();
+}
+function drawPlanet(o){ctx.save();ctx.translate(o.x,o.y);ctx.rotate(o.rotation);const g=ctx.createRadialGradient(-20,-22,8,0,0,o.r);g.addColorStop(0,'#fff1a4');g.addColorStop(.24,'#dca94d');g.addColorStop(.72,'#7d4e41');g.addColorStop(1,'#322d42');ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,o.r,0,Math.PI*2);ctx.fill();ctx.globalAlpha=.7;ctx.strokeStyle='#efb86c';ctx.lineWidth=5;ctx.beginPath();ctx.ellipse(0,5,o.r*1.2,o.r*.22,-.15,0,Math.PI*2);ctx.stroke();ctx.restore()}
+function drawBread(o){ctx.save();ctx.translate(o.x,o.y);ctx.rotate(Math.sin(o.spin)*.35);ctx.fillStyle='#f2bb64';ctx.strokeStyle='#fff1b8';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-12,-7);ctx.quadraticCurveTo(-16,-17,-5,-19);ctx.quadraticCurveTo(8,-23,13,-10);ctx.quadraticCurveTo(18,4,9,13);ctx.quadraticCurveTo(-3,18,-12,8);ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='#b47a3a';ctx.beginPath();ctx.arc(-5,-8,2,0,7);ctx.arc(5,-5,1.5,0,7);ctx.fill();ctx.restore()}
+function drawAsteroid(o){ctx.save();ctx.translate(o.x,o.y);ctx.rotate(o.rot);ctx.fillStyle='#6f7382';ctx.strokeStyle='#b1b4aa';ctx.lineWidth=3;ctx.beginPath();for(let i=0;i<9;i++){let a=i/9*Math.PI*2,r=o.r*(.78+((i*7)%3)*.09);let x=Math.cos(a)*r,y=Math.sin(a)*r;i?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='#4b4f5c';ctx.beginPath();ctx.arc(-5,-4,5,0,7);ctx.fill();ctx.restore()}
+function drawEnemy(o){ctx.save();ctx.translate(o.x,o.y);ctx.rotate(Math.sin(o.phase+o.y*.02)*.12);ctx.fillStyle='#e9e4c9';ctx.strokeStyle='#a79e94';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(0,0,15,19,0,0,7);ctx.fill();ctx.stroke();ctx.fillStyle='#1a2130';ctx.beginPath();ctx.arc(-5,-3,4,0,7);ctx.arc(5,-3,4,0,7);ctx.fill();ctx.fillStyle='#f6a04a';ctx.beginPath();ctx.moveTo(-7,7);ctx.quadraticCurveTo(0,12,7,7);ctx.lineTo(5,14);ctx.lineTo(-5,14);ctx.fill();ctx.restore()}
+function drawCarrot(){ctx.save();ctx.translate(carrot.x,carrot.y);ctx.rotate(carrot.angle);if(carrot.boost>0.05){ctx.globalAlpha=.7*carrot.boost;ctx.fillStyle='#87ddff';ctx.beginPath();ctx.moveTo(-8,19);ctx.quadraticCurveTo(-18,36+rand(0,12),0,48);ctx.quadraticCurveTo(18,36+rand(0,12),8,19);ctx.fill();ctx.globalAlpha=1}
+ // glass helmet
+ ctx.fillStyle='#e9f4ef';ctx.beginPath();ctx.arc(0,-2,26,Math.PI*.05,Math.PI*.95,true);ctx.lineTo(-22,7);ctx.quadraticCurveTo(-12,21,12,20);ctx.lineTo(22,7);ctx.closePath();ctx.fill();ctx.fillStyle='#79bccc55';ctx.beginPath();ctx.arc(0,-1,22,0,7);ctx.fill();ctx.strokeStyle='#f4ffd1';ctx.lineWidth=3;ctx.stroke();
+ // carrot body
+ ctx.fillStyle='#ee7435';ctx.strokeStyle='#a84528';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-14,-8);ctx.quadraticCurveTo(-15,15,0,32);ctx.quadraticCurveTo(15,15,14,-8);ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='#d9ff62';ctx.beginPath();ctx.moveTo(-8,-12);ctx.quadraticCurveTo(-15,-28,-5,-30);ctx.quadraticCurveTo(-2,-24,0,-15);ctx.quadraticCurveTo(8,-29,11,-25);ctx.quadraticCurveTo(8,-16,5,-10);ctx.fill();ctx.stroke();
+ ctx.restore()}
+function draw(){ctx.save();if(shake>1)ctx.translate(rand(-shake,shake),rand(-shake,shake));
+ const bg=ctx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#071326');bg.addColorStop(.55,'#101d31');bg.addColorStop(1,'#24243d');ctx.fillStyle=bg;ctx.fillRect(-20,-20,W+40,H+40);
+ ctx.fillStyle='#fff';for(const s of stars){ctx.globalAlpha=s.a;ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,7);ctx.fill()}ctx.globalAlpha=1;
+ for(const d of dust){ctx.globalAlpha=d.a;ctx.fillStyle='#cfe7b4';ctx.beginPath();ctx.arc(d.x,d.y,d.r,0,7);ctx.fill()}ctx.globalAlpha=1;
+ for(const o of world){if(o.type==='planet')drawPlanet(o);else if(o.type==='bread')drawBread(o);else if(o.type==='asteroid')drawAsteroid(o);else drawEnemy(o)}
+ drawCarrot();ctx.restore();if(flash>0){ctx.fillStyle=`rgba(217,255,98,${flash*.9})`;ctx.fillRect(0,0,W,H)}
+}
+function loop(t){const dt=(t-last)/1000||0;last=t;update(dt);draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
